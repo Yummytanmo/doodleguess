@@ -1,6 +1,6 @@
 # DoodleGuess
 
-[cloudflarebutton]
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Yummytanmo/doodleguess)
 
 A lightweight multiplayer "You Draw, I Guess" web application built with Cloudflare Workers and Durable Objects. Players create rooms, take turns drawing words on a canvas, and guess each other's sketches in real-time. The app features a playful, kid-friendly visual style with bright colors, rounded graphics, and smooth interactions.
 
@@ -141,7 +141,7 @@ Deploy to Cloudflare Workers for global, serverless hosting with Durable Objects
 4. Access your app at `<your-worker>.<your-subdomain>.workers.dev`.
 
 For one-click deployment:
-[cloudflarebutton]
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Yummytanmo/doodleguess)
 
 ### Post-Deployment
 
