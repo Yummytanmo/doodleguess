@@ -79,7 +79,8 @@ function updateWranglerJsonc() {
 function runSetupCommands() {
     const commands = [
     "bun add react-confetti@^6.1.0",
-    "bun add string-similarity@^4.0.1"
+    "bun add string-similarity@^4.0.1",
+    "bun install react-confetti"
 ];
     
     if (commands.length === 0) {
