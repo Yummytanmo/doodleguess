@@ -23,6 +23,12 @@ export interface Stroke {
   seq: number;
 }
 export type GameState = 'lobby' | 'in-round' | 'round-ended' | 'ended';
+export interface Message {
+  id: string;
+  playerId: string;
+  text: string;
+  timestamp: number;
+}
 export interface Room {
   id: string;
   name: string;
@@ -38,4 +44,11 @@ export interface Room {
   roundEndsAt?: number; // timestamp
   sequence: number;
   roundGuessed?: boolean;
+  messages?: Message[];
+}
+export interface GlobalPlayer {
+  id: string;
+  name: string;
+  score: number;
+  rank: number;
 }

@@ -5,16 +5,15 @@ interface DrawCanvasProps {
   isDrawer: boolean;
   onDraw: (stroke: Omit<Stroke, 'id' | 'seq'>) => void;
   strokes: Stroke[];
+  brushColor: string;
+  brushSize: number;
   className?: string;
 }
 type Point = { x: number; y: number };
-export function DrawCanvas({ isDrawer, onDraw, strokes, className }: DrawCanvasProps) {
+export function DrawCanvas({ isDrawer, onDraw, strokes, brushColor, brushSize, className }: DrawCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const currentPointsRef = useRef<Point[]>([]);
-  const throttleTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [brushColor] = useState('#000000');
-  const [brushSize] = useState(5);
   const getCanvasContext = () => canvasRef.current?.getContext('2d');
   const getPointInCanvas = (clientX: number, clientY: number): Point | null => {
     const canvas = canvasRef.current;
@@ -62,13 +61,6 @@ export function DrawCanvas({ isDrawer, onDraw, strokes, className }: DrawCanvasP
   useEffect(() => {
     redrawCanvas();
   }, [strokes, redrawCanvas]);
-  useEffect(() => {
-    return () => {
-      if (throttleTimeoutRef.current) {
-        clearTimeout(throttleTimeoutRef.current);
-      }
-    };
-  }, []);
   const handleStartDrawing = (e: React.MouseEvent | React.TouchEvent) => {
     if (!isDrawer) return;
     e.preventDefault();
@@ -82,31 +74,31 @@ export function DrawCanvas({ isDrawer, onDraw, strokes, className }: DrawCanvasP
     e.preventDefault();
     const point = getPointInCanvas('touches' in e ? e.touches[0].clientX : e.clientX, 'touches' in e ? e.touches[0].clientY : e.clientY);
     if (!point) return;
-    currentPointsRef.current = [...currentPointsRef.current, point];
+    currentPointsRef.current.push(point);
     const ctx = getCanvasContext();
     if (ctx) {
-      // Draw locally for immediate feedback
-      drawStroke(ctx, { points: currentPointsRef.current, color: brushColor, size: brushSize, timestamp: Date.now() });
+      const tempStroke = {
+        points: currentPointsRef.current,
+        color: brushColor,
+        size: brushSize,
+        timestamp: Date.now(),
+      };
+      redrawCanvas(); // Redraw all previous strokes
+      drawStroke(ctx, tempStroke); // Draw the current stroke on top
     }
   };
   const handleEndDrawing = () => {
     if (!isDrawer || !isDrawingRef.current) return;
     isDrawingRef.current = false;
-    if (throttleTimeoutRef.current) {
-      clearTimeout(throttleTimeoutRef.current);
+    if (currentPointsRef.current.length > 1) {
+      onDraw({
+        points: [...currentPointsRef.current],
+        color: brushColor,
+        size: brushSize,
+        timestamp: Date.now(),
+      });
     }
-    const pointsToSend = [...currentPointsRef.current];
     currentPointsRef.current = [];
-    if (pointsToSend.length > 1) {
-        throttleTimeoutRef.current = setTimeout(() => {
-            onDraw({
-                points: pointsToSend,
-                color: brushColor,
-                size: brushSize,
-                timestamp: Date.now(),
-            });
-        }, 200);
-    }
   };
   return (
     <canvas
@@ -118,7 +110,11 @@ export function DrawCanvas({ isDrawer, onDraw, strokes, className }: DrawCanvasP
       onTouchStart={handleStartDrawing}
       onTouchMove={handleDrawing}
       onTouchEnd={handleEndDrawing}
-      className={cn("touch-none bg-[#FFF8ED] rounded-2xl border-2 border-yellow-200 shadow-inner", className)}
+      className={cn(
+        "touch-none bg-gradient-to-br from-yellow-50 to-amber-50 dark:from-gray-800 dark:to-gray-800/80 rounded-2xl border-2 border-yellow-200 dark:border-gray-700 shadow-inner",
+        className,
+        isDrawer ? 'cursor-crosshair' : 'cursor-not-allowed'
+      )}
     />
   );
 }

@@ -1,9 +1,8 @@
 import { Hono } from "hono";
 import { Env } from './core-utils';
-import type { DemoItem, ApiResponse, Room, Player, Stroke } from '@shared/types';
+import type { DemoItem, ApiResponse, Room, Player, Stroke, Message, GlobalPlayer } from '@shared/types';
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
     // --- DoodleGuess Routes ---
-    // Create a new room
     app.post('/api/room', async (c) => {
         try {
             const { roomName, playerName, roundsTotal, roundDuration } = await c.req.json<{ roomName: string; playerName: string; roundsTotal?: number; roundDuration?: number }>();
@@ -15,7 +14,6 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Get room details
     app.get('/api/room/:id', async (c) => {
         try {
             const id = c.req.param('id');
@@ -27,7 +25,6 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Join a room
     app.post('/api/room/:id/join', async (c) => {
         try {
             const roomId = c.req.param('id');
@@ -40,7 +37,6 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Start game
     app.post('/api/room/:id/start', async (c) => {
         try {
             const roomId = c.req.param('id');
@@ -52,7 +48,6 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Submit strokes
     app.post('/api/room/:id/strokes', async (c) => {
         try {
             const roomId = c.req.param('id');
@@ -64,7 +59,6 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Get updates (polling)
     app.get('/api/room/:id/updates', async (c) => {
         try {
             const roomId = c.req.param('id');
@@ -72,16 +66,14 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             const playerId = c.req.query('playerId');
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
             const data = await durableObjectStub.getUpdates(roomId, since);
-            // Don't send the full word to non-drawers
             if (data.room && data.room.currentDrawerId !== playerId) {
                 delete data.room.currentWord;
             }
-            return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; strokes: Stroke[] }>);
+            return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; strokes: Stroke[]; messages: Message[] }>);
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
     });
-    // Submit a guess
     app.post('/api/room/:id/guess', async (c) => {
         try {
             const roomId = c.req.param('id');
@@ -89,6 +81,36 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
             const data = await durableObjectStub.submitGuess(roomId, playerId, guess);
             return c.json({ success: true, data } satisfies ApiResponse<{ correct: boolean, player?: Player }>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    app.post('/api/room/:id/message', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { playerId, text } = await c.req.json<{ playerId: string; text: string }>();
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const room = await durableObjectStub.sendMessage(roomId, playerId, text);
+            return c.json({ success: true, data: room } satisfies ApiResponse<Room>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    app.get('/api/leaderboard', async (c) => {
+        try {
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.getGlobalLeaderboard();
+            return c.json({ success: true, data } satisfies ApiResponse<GlobalPlayer[]>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    app.get('/api/room/:id/replay', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.getReplayStrokes(roomId);
+            return c.json({ success: true, data } satisfies ApiResponse<Stroke[]>);
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }
