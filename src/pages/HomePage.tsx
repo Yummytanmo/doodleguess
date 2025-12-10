@@ -1,148 +1,162 @@
-// Home page of the app, Currently a demo page for demonstration.
-// Please rewrite this file to implement your own logic. Do not delete it to use some other file as homepage. Simply replace the entire contents of this file.
-import { useEffect } from 'react'
-import { Sparkles } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { ThemeToggle } from '@/components/ThemeToggle'
-import { Toaster, toast } from '@/components/ui/sonner'
-import { create } from 'zustand'
-import { useShallow } from 'zustand/react/shallow'
-// import { AppLayout } from '@/components/layout/AppLayout'
-
-// Timer store: independent slice with a clear, minimal API, for demonstration
-type TimerState = {
-  isRunning: boolean;
-  elapsedMs: number;
-  start: () => void;
-  pause: () => void;
-  reset: () => void;
-  tick: (deltaMs: number) => void;
-}
-
-const useTimerStore = create<TimerState>((set) => ({
-  isRunning: false,
-  elapsedMs: 0,
-  start: () => set({ isRunning: true }),
-  pause: () => set({ isRunning: false }),
-  reset: () => set({ elapsedMs: 0, isRunning: false }),
-  tick: (deltaMs) => set((s) => ({ elapsedMs: s.elapsedMs + deltaMs })),
-}))
-
-// Counter store: separate slice to showcase multiple stores without coupling
-type CounterState = {
-  count: number;
-  inc: () => void;
-  reset: () => void;
-}
-
-const useCounterStore = create<CounterState>((set) => ({
-  count: 0,
-  inc: () => set((s) => ({ count: s.count + 1 })),
-  reset: () => set({ count: 0 }),
-}))
-
-function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Paintbrush, Users, LogIn } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Toaster, toast } from 'sonner';
+import type { ApiResponse, Room, Player } from '@shared/types';
 export function HomePage() {
-  // Select only what is needed to avoid unnecessary re-renders
-  const { isRunning, elapsedMs } = useTimerStore(
-    useShallow((s) => ({ isRunning: s.isRunning, elapsedMs: s.elapsedMs })),
-  )
-  const start = useTimerStore((s) => s.start)
-  const pause = useTimerStore((s) => s.pause)
-  const resetTimer = useTimerStore((s) => s.reset)
-  const count = useCounterStore((s) => s.count)
-  const inc = useCounterStore((s) => s.inc)
-  const resetCount = useCounterStore((s) => s.reset)
-
-  // Drive the timer only while running; avoid update-depth issues with a scoped RAF
-  useEffect(() => {
-    if (!isRunning) return
-    let raf = 0
-    let last = performance.now()
-    const loop = () => {
-      const now = performance.now()
-      const delta = now - last
-      last = now
-      // Read store API directly to keep effect deps minimal and stable
-      useTimerStore.getState().tick(delta)
-      raf = requestAnimationFrame(loop)
+  const navigate = useNavigate();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createRoomName, setCreateRoomName] = useState('');
+  const [createPlayerName, setCreatePlayerName] = useState('Anonymous Painter');
+  const [joinRoomId, setJoinRoomId] = useState('');
+  const [joinPlayerName, setJoinPlayerName] = useState('Anonymous Guesser');
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createRoomName.trim() || !createPlayerName.trim()) {
+      toast.error('Please fill in all fields.');
+      return;
     }
-    raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
-  }, [isRunning])
-
-  const onPleaseWait = () => {
-    inc()
-    if (!isRunning) {
-      start()
-      toast.success('Building your app…', {
-        description: 'Hang tight, we\'re setting everything up.',
-      })
-    } else {
-      pause()
-      toast.info('Taking a short pause', {
-        description: 'We\'ll continue shortly.',
-      })
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: createRoomName, playerName: createPlayerName }),
+      });
+      const data: ApiResponse<{ room: Room; player: Player }> = await res.json();
+      if (data.success && data.data) {
+        sessionStorage.setItem(`doodleguess_player_${data.data.room.id}`, data.data.player.id);
+        toast.success(`Room "${data.data.room.name}" created!`);
+        navigate(`/room/${data.data.room.id}`);
+      } else {
+        throw new Error(data.error || 'Failed to create room');
+      }
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setIsSubmitting(false);
     }
-  }
-
-  const formatted = formatDuration(elapsedMs)
-
+  };
+  const handleJoinRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinRoomId.trim() || !joinPlayerName.trim()) {
+      toast.error('Please fill in all fields.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`/api/room/${joinRoomId}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerName: joinPlayerName }),
+      });
+      const data: ApiResponse<{ room: Room; player: Player }> = await res.json();
+      if (data.success && data.data) {
+        sessionStorage.setItem(`doodleguess_player_${data.data.room.id}`, data.data.player.id);
+        toast.success(`Joined room!`);
+        navigate(`/room/${data.data.room.id}`);
+      } else {
+        throw new Error(data.error || 'Failed to join room');
+      }
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
   return (
-    // <AppLayout> Uncomment this if you want to use the sidebar
-      <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground p-4 overflow-hidden relative">
-        <ThemeToggle />
-        <div className="absolute inset-0 bg-gradient-rainbow opacity-10 dark:opacity-20 pointer-events-none" />
-        <div className="text-center space-y-8 relative z-10 animate-fade-in">
-          <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-primary flex items-center justify-center shadow-primary floating">
-              <Sparkles className="w-8 h-8 text-white rotating" />
+    <div className="min-h-screen w-full bg-amber-50 dark:bg-gray-900">
+      <ThemeToggle />
+      <Toaster richColors />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="py-16 md:py-24 lg:py-32 flex flex-col items-center justify-center min-h-screen">
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="text-center space-y-4 mb-12"
+          >
+            <div className="inline-block p-4 bg-gradient-to-r from-[#FF6B35] to-[#FFD44D] rounded-full shadow-lg">
+              <Paintbrush className="h-12 w-12 text-white" />
             </div>
-          </div>
-          <h1 className="text-5xl md:text-7xl font-display font-bold text-balance leading-tight">
-            Creating your <span className="text-gradient">app</span>
-          </h1>
-          <p className="text-lg md:text-xl text-muted-foreground max-w-xl mx-auto text-pretty">
-            Your application would be ready soon.
-          </p>
-          <div className="flex justify-center gap-4">
-            <Button 
-              size="lg"
-              onClick={onPleaseWait}
-              className="btn-gradient px-8 py-4 text-lg font-semibold hover:-translate-y-0.5 transition-all duration-200"
-              aria-live="polite"
-            >
-              Please Wait
-            </Button>
-          </div>
-          <div className="flex items-center justify-center gap-6 text-sm text-muted-foreground">
-            <div>
-              Time elapsed: <span className="font-medium tabular-nums text-foreground">{formatted}</span>
-            </div>
-            <div>
-              Coins: <span className="font-medium tabular-nums text-foreground">{count}</span>
-            </div>
-          </div>
-          <div className="flex justify-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => { resetTimer(); resetCount(); toast('Reset complete') }}>
-              Reset
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => { inc(); toast('Coin added') }}>
-              Add Coin
-            </Button>
-          </div>
+            <h1 className="text-5xl md:text-7xl font-display font-bold text-gray-800 dark:text-white">
+              DoodleGuess
+            </h1>
+            <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto">
+              The fast-paced game of drawing and guessing. Create a room, invite your friends, and let the fun begin!
+            </p>
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, delay: 0.2 }}
+            className="w-full max-w-md"
+          >
+            <Tabs defaultValue="create" className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="create"><Users className="w-4 h-4 mr-2" />Create Room</TabsTrigger>
+                <TabsTrigger value="join"><LogIn className="w-4 h-4 mr-2" />Join Room</TabsTrigger>
+              </TabsList>
+              <TabsContent value="create">
+                <Card className="rounded-2xl shadow-soft">
+                  <CardHeader>
+                    <CardTitle>Create a New Room</CardTitle>
+                    <CardDescription>Start a new game and invite others to join.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleCreateRoom} className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="c-room-name">Room Name</Label>
+                        <Input id="c-room-name" placeholder="My Awesome Game" value={createRoomName} onChange={e => setCreateRoomName(e.target.value)} required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="c-player-name">Your Name</Label>
+                        <Input id="c-player-name" value={createPlayerName} onChange={e => setCreatePlayerName(e.target.value)} required />
+                      </div>
+                      <Button type="submit" className="w-full btn-gradient text-base py-6" disabled={isSubmitting}>
+                        {isSubmitting ? 'Creating...' : 'Create & Play'}
+                      </Button>
+                    </form>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+              <TabsContent value="join">
+                <Card className="rounded-2xl shadow-soft">
+                  <CardHeader>
+                    <CardTitle>Join an Existing Room</CardTitle>
+                    <CardDescription>Enter a room ID to join a game in progress.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleJoinRoom} className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="j-room-id">Room ID</Label>
+                        <Input id="j-room-id" placeholder="Enter Room ID" value={joinRoomId} onChange={e => setJoinRoomId(e.target.value)} required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="j-player-name">Your Name</Label>
+                        <Input id="j-player-name" value={joinPlayerName} onChange={e => setJoinPlayerName(e.target.value)} required />
+                      </div>
+                      <Button type="submit" className="w-full btn-gradient text-base py-6" disabled={isSubmitting}>
+                        {isSubmitting ? 'Joining...' : 'Join Game'}
+                      </Button>
+                    </form>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
+          </motion.div>
+          <footer className="absolute bottom-8 text-center text-muted-foreground/80">
+            <p>Built with ���️ at Cloudflare</p>
+          </footer>
         </div>
-        <footer className="absolute bottom-8 text-center text-muted-foreground/80">
-          <p>Powered by Cloudflare</p>
-        </footer>
-        <Toaster richColors closeButton />
       </div>
-    // </AppLayout> Uncomment this if you want to use the sidebar
-  )
+    </div>
+  );
 }

@@ -1,50 +1,103 @@
 import { Hono } from "hono";
 import { Env } from './core-utils';
-import type { DemoItem, ApiResponse } from '@shared/types';
-
+import type { DemoItem, ApiResponse, Room, Player, Stroke } from '@shared/types';
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
-    app.get('/api/test', (c) => c.json({ success: true, data: { name: 'CF Workers Demo' }}));
-
-    // Demo items endpoint using Durable Object storage
-    app.get('/api/demo', async (c) => {
-        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-        const data = await durableObjectStub.getDemoItems();
-        return c.json({ success: true, data } satisfies ApiResponse<DemoItem[]>);
+    // --- DoodleGuess Routes ---
+    // Create a new room
+    app.post('/api/room', async (c) => {
+        try {
+            const { roomName, playerName } = await c.req.json<{ roomName: string; playerName: string }>();
+            if (!roomName || !playerName) return c.json({ success: false, error: 'Room name and player name are required' }, 400);
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.createRoom(roomName, playerName);
+            return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; player: Player }>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
     });
-
-    // Counter using Durable Object
+    // Get room details
+    app.get('/api/room/:id', async (c) => {
+        const id = c.req.param('id');
+        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+        const room = await durableObjectStub.fetch(`https://do/getRoom/${id}`).then(res => res.json());
+        if (!room) return c.json({ success: false, error: 'Room not found' }, 404);
+        return c.json({ success: true, data: room } satisfies ApiResponse<Room>);
+    });
+    // Join a room
+    app.post('/api/room/:id/join', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { playerName } = await c.req.json<{ playerName: string }>();
+            if (!playerName) return c.json({ success: false, error: 'Player name is required' }, 400);
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.joinRoom(roomId, playerName);
+            return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; player: Player }>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    // Start game
+    app.post('/api/room/:id/start', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { playerId } = await c.req.json<{ playerId: string }>();
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.startRound(roomId, playerId);
+            return c.json({ success: true, data } satisfies ApiResponse<Room>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    // Submit strokes
+    app.post('/api/room/:id/strokes', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { stroke, playerId } = await c.req.json<{ stroke: Omit<Stroke, 'id' | 'seq'>; playerId: string }>();
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            await durableObjectStub.addStrokes(roomId, playerId, stroke);
+            return c.json({ success: true });
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    // Get updates (polling)
+    app.get('/api/room/:id/updates', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const since = parseInt(c.req.query('since') || '0');
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.getUpdates(roomId, since);
+            // Don't send the full word to non-drawers
+            if (data.room && data.room.currentDrawerId !== c.req.query('playerId')) {
+                delete data.room.currentWord;
+            }
+            return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; strokes: Stroke[] }>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    // Submit a guess
+    app.post('/api/room/:id/guess', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { guess, playerId } = await c.req.json<{ guess: string; playerId: string }>();
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const data = await durableObjectStub.submitGuess(roomId, playerId, guess);
+            return c.json({ success: true, data } satisfies ApiResponse<{ correct: boolean, player?: Player }>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    // --- Existing Demo Routes ---
+    app.get('/api/test', (c) => c.json({ success: true, data: { name: 'CF Workers Demo' }}));
     app.get('/api/counter', async (c) => {
         const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
         const data = await durableObjectStub.getCounterValue();
         return c.json({ success: true, data } satisfies ApiResponse<number>);
     });
-    
     app.post('/api/counter/increment', async (c) => {
         const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
         const data = await durableObjectStub.increment();
         return c.json({ success: true, data } satisfies ApiResponse<number>);
-    });
-
-    // Demo item management endpoints
-    app.post('/api/demo', async (c) => {
-        const body = await c.req.json() as DemoItem;
-        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-        const data = await durableObjectStub.addDemoItem(body);
-        return c.json({ success: true, data } satisfies ApiResponse<DemoItem[]>);
-    });
-
-    app.put('/api/demo/:id', async (c) => {
-        const id = c.req.param('id');
-        const body = await c.req.json() as Partial<Omit<DemoItem, 'id'>>;
-        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-        const data = await durableObjectStub.updateDemoItem(id, body);
-        return c.json({ success: true, data } satisfies ApiResponse<DemoItem[]>);
-    });
-
-    app.delete('/api/demo/:id', async (c) => {
-        const id = c.req.param('id');
-        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-        const data = await durableObjectStub.deleteDemoItem(id);
-        return c.json({ success: true, data } satisfies ApiResponse<DemoItem[]>);
     });
 }
