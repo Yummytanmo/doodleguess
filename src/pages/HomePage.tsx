@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Paintbrush, Users, LogIn } from 'lucide-react';
+import { Paintbrush, Users, LogIn, PlayCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -13,8 +13,12 @@ import type { ApiResponse, Room, Player } from '@shared/types';
 export function HomePage() {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Create Room State
   const [createRoomName, setCreateRoomName] = useState('');
   const [createPlayerName, setCreatePlayerName] = useState('Anonymous Painter');
+  const [rounds, setRounds] = useState(3);
+  const [duration, setDuration] = useState(60);
+  // Join Room State
   const [joinRoomId, setJoinRoomId] = useState('');
   const [joinPlayerName, setJoinPlayerName] = useState('Anonymous Guesser');
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -23,12 +27,21 @@ export function HomePage() {
       toast.error('Please fill in all fields.');
       return;
     }
+    if (rounds < 1 || rounds > 10 || duration < 30 || duration > 120) {
+      toast.error('Invalid game settings. Please check the values.');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/room', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomName: createRoomName, playerName: createPlayerName }),
+        body: JSON.stringify({ 
+          roomName: createRoomName, 
+          playerName: createPlayerName,
+          roundsTotal: rounds,
+          roundDuration: duration,
+        }),
       });
       const data: ApiResponse<{ room: Room; player: Player }> = await res.json();
       if (data.success && data.data) {
@@ -52,7 +65,7 @@ export function HomePage() {
     }
     setIsSubmitting(true);
     try {
-      const res = await fetch(`/api/room/${joinRoomId}/join`, {
+      const res = await fetch(`/api/room/${joinRoomId.toUpperCase()}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerName: joinPlayerName }),
@@ -94,8 +107,8 @@ export function HomePage() {
             </p>
           </motion.div>
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
             className="w-full max-w-md"
           >
@@ -119,6 +132,16 @@ export function HomePage() {
                       <div className="space-y-2">
                         <Label htmlFor="c-player-name">Your Name</Label>
                         <Input id="c-player-name" value={createPlayerName} onChange={e => setCreatePlayerName(e.target.value)} required />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="c-rounds">Rounds (1-10)</Label>
+                          <Input id="c-rounds" type="number" min="1" max="10" value={rounds} onChange={e => setRounds(parseInt(e.target.value))} />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="c-duration">Time (30-120s)</Label>
+                          <Input id="c-duration" type="number" min="30" max="120" step="15" value={duration} onChange={e => setDuration(parseInt(e.target.value))} />
+                        </div>
                       </div>
                       <Button type="submit" className="w-full btn-gradient text-base py-6" disabled={isSubmitting}>
                         {isSubmitting ? 'Creating...' : 'Create & Play'}
@@ -151,9 +174,10 @@ export function HomePage() {
                 </Card>
               </TabsContent>
             </Tabs>
+            <Button variant="outline" className="w-full mt-4" onClick={() => navigate('/room/DEMO123')}><PlayCircle className="w-4 h-4 mr-2" /> Try a Demo Room</Button>
           </motion.div>
           <footer className="absolute bottom-8 text-center text-muted-foreground/80">
-            <p>Built with ���️ at Cloudflare</p>
+            <p>Built with ❤️ at Cloudflare</p>
           </footer>
         </div>
       </div>

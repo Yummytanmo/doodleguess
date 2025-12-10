@@ -24,14 +24,14 @@ export class GlobalDurableObject extends DurableObject {
     }
     // ... other demo methods ...
     // --- DoodleGuess Methods ---
-    private async getRoom(roomId: string): Promise<Room | undefined> {
+    async getRoom(roomId: string): Promise<Room | undefined> {
         return this.ctx.storage.get<Room>(`room_${roomId}`);
     }
     private async saveRoom(room: Room): Promise<void> {
         await this.ctx.storage.put(`room_${room.id}`, room);
         await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
     }
-    async createRoom(roomName: string, playerName: string): Promise<{ room: Room; player: Player }> {
+    async createRoom(roomName: string, playerName: string, roundsTotal: number = 3, roundDuration: number = 60): Promise<{ room: Room; player: Player }> {
         const roomList = await this.ctx.storage.get<string[]>('room_list') || [];
         if (roomList.length >= MAX_ROOMS) {
             throw new Error("Maximum number of rooms reached. Please try again later.");
@@ -46,8 +46,8 @@ export class GlobalDurableObject extends DurableObject {
             ownerId: owner.id,
             state: 'lobby',
             currentRound: 0,
-            roundsTotal: 3,
-            roundDuration: 60,
+            roundsTotal: Math.max(1, Math.min(10, roundsTotal)),
+            roundDuration: Math.max(30, Math.min(120, roundDuration)),
             sequence: 1,
         };
         await this.saveRoom(room);
@@ -84,6 +84,7 @@ export class GlobalDurableObject extends DurableObject {
         room.currentWordMask = word.replace(/[a-zA-Z]/g, '_');
         room.state = 'in-round';
         room.roundEndsAt = Date.now() + room.roundDuration * 1000;
+        room.roundGuessed = false;
         room.sequence++;
         await this.ctx.storage.delete(`strokes_${roomId}`);
         await this.saveRoom(room);
@@ -119,16 +120,15 @@ export class GlobalDurableObject extends DurableObject {
             return { correct: false };
         }
         const correct = guess.trim().toLowerCase() === room.currentWord?.toLowerCase();
-        if (correct) {
+        if (correct && !room.roundGuessed) {
             const guesser = room.players.find(p => p.id === playerId);
             const drawer = room.players.find(p => p.id === room.currentDrawerId);
-            if (guesser && !guesser.score_this_round) {
+            if (guesser) {
                 const timeLeft = Math.max(0, (room.roundEndsAt! - Date.now()) / 1000);
                 const score = 50 + Math.floor(timeLeft);
                 guesser.score += score;
                 if(drawer) drawer.score += 25;
-                // A simple way to prevent multiple scores per round
-                (guesser as any).score_this_round = true;
+                room.roundGuessed = true;
                 room.state = 'round-ended';
                 room.sequence++;
                 await this.saveRoom(room);
@@ -146,13 +146,14 @@ export class GlobalDurableObject extends DurableObject {
             const room = await this.getRoom(roomId);
             if (room) {
                 if (room.state === 'in-round' && room.roundEndsAt && Date.now() > room.roundEndsAt) {
+                    if (!room.roundGuessed) {
+                        room.currentWordMask = room.currentWord; // Reveal word
+                    }
                     room.state = 'round-ended';
                     room.sequence++;
                     await this.saveRoom(room);
                     this.ctx.storage.setAlarm(Date.now() + 5000); // Wait 5s then start next round
                 } else if (room.state === 'round-ended') {
-                    // Reset score_this_round flag for all players
-                    room.players.forEach(p => delete (p as any).score_this_round);
                     await this.startRound(roomId, room.ownerId);
                 }
             }

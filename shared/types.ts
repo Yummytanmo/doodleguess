@@ -37,4 +37,5 @@ export interface Room {
   currentDrawerId?: string;
   roundEndsAt?: number; // timestamp
   sequence: number;
+  roundGuessed?: boolean;
 }

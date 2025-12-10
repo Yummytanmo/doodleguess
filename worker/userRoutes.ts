@@ -6,10 +6,10 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     // Create a new room
     app.post('/api/room', async (c) => {
         try {
-            const { roomName, playerName } = await c.req.json<{ roomName: string; playerName: string }>();
+            const { roomName, playerName, roundsTotal, roundDuration } = await c.req.json<{ roomName: string; playerName: string; roundsTotal?: number; roundDuration?: number }>();
             if (!roomName || !playerName) return c.json({ success: false, error: 'Room name and player name are required' }, 400);
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-            const data = await durableObjectStub.createRoom(roomName, playerName);
+            const data = await durableObjectStub.createRoom(roomName, playerName, roundsTotal, roundDuration);
             return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; player: Player }>);
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 500);
@@ -17,11 +17,15 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     });
     // Get room details
     app.get('/api/room/:id', async (c) => {
-        const id = c.req.param('id');
-        const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-        const room = await durableObjectStub.fetch(`https://do/getRoom/${id}`).then(res => res.json());
-        if (!room) return c.json({ success: false, error: 'Room not found' }, 404);
-        return c.json({ success: true, data: room } satisfies ApiResponse<Room>);
+        try {
+            const id = c.req.param('id');
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            const room = await durableObjectStub.getRoom(id);
+            if (!room) return c.json({ success: false, error: 'Room not found' }, 404);
+            return c.json({ success: true, data: room } satisfies ApiResponse<Room>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
     });
     // Join a room
     app.post('/api/room/:id/join', async (c) => {
@@ -65,10 +69,11 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         try {
             const roomId = c.req.param('id');
             const since = parseInt(c.req.query('since') || '0');
+            const playerId = c.req.query('playerId');
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
             const data = await durableObjectStub.getUpdates(roomId, since);
             // Don't send the full word to non-drawers
-            if (data.room && data.room.currentDrawerId !== c.req.query('playerId')) {
+            if (data.room && data.room.currentDrawerId !== playerId) {
                 delete data.room.currentWord;
             }
             return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; strokes: Stroke[] }>);
