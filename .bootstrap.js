@@ -77,7 +77,10 @@ function updateWranglerJsonc() {
 }
 
 function runSetupCommands() {
-    const commands = [];
+    const commands = [
+    "bun add react-confetti@^6.1.0",
+    "bun add string-similarity@^4.0.1"
+];
     
     if (commands.length === 0) {
         console.log('⊘ No setup commands to run');
