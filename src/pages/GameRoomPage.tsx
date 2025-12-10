@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer';
-import { Users, Crown, Pencil, Clock, Trophy, LogOut, CheckCircle, MessageSquare, Brush } from 'lucide-react';
+import { Users, Crown, Pencil, Clock, Trophy, LogOut, CheckCircle, MessageSquare, Brush, Info } from 'lucide-react';
 import { DrawCanvas } from '@/components/DrawCanvas';
 import { GuessInput } from '@/components/GuessInput';
 import { DrawTools } from '@/components/DrawTools';
@@ -38,7 +38,7 @@ const fetchUpdates = async (roomId: string, playerId: string): Promise<{ room: R
 const getWordCategory = (word?: string): string => {
     if (!word) return '...';
     const entry = CATEGORIZED_WORDS.find(cat => cat.words.includes(word.toLowerCase()));
-    return entry ? entry.category : 'Mystery';
+    return entry ? `${entry.name_zh} / ${entry.name_en}` : '神秘 / Mystery';
 }
 export function GameRoomPage() {
   const { id: roomId } = useParams<{ id: string }>();
@@ -46,7 +46,8 @@ export function GameRoomPage() {
   const queryClient = useQueryClient();
   const { width, height } = useWindowSize();
   const isMobile = useIsMobile();
-  // Zustand State - Select primitives to prevent re-renders
+  const [lang] = useState('zh'); // Mock language state
+  // Zustand State
   const room = useGameStore(s => s.room);
   const player = useGameStore(s => s.player);
   const strokes = useGameStore(s => s.strokes);
@@ -75,7 +76,7 @@ export function GameRoomPage() {
         const me = initialRoomData.players.find(p => p.id === storedPlayerId);
         if (me) setPlayer(me);
         else {
-            toast.error("You are not in this room. Redirecting...");
+            toast.error("你不在这个房间。正在重定向... / You are not in this room. Redirecting...");
             setTimeout(() => navigate('/'), 2000);
         }
       }
@@ -115,62 +116,66 @@ export function GameRoomPage() {
   });
   const drawMutation = useMutation({
     mutationFn: (stroke: Omit<Stroke, 'id' | 'seq'>) => {
-      addStrokes([ { ...stroke, id: 'local', seq: 9999 } ]); // Optimistic update
+      addStrokes([ { ...stroke, id: 'local', seq: 9999 } ]);
       return fetch(`/api/room/${roomId}/strokes`, { method: 'POST', body: JSON.stringify({ stroke, playerId: player?.id }), headers: { 'Content-Type': 'application/json' } });
     }
   });
   const clearMutation = useMutation({
     mutationFn: () => fetch(`/api/room/${roomId}/clear`, { method: 'POST', body: JSON.stringify({ playerId: player?.id }), headers: { 'Content-Type': 'application/json' } }),
     onSuccess: () => clearCanvas(),
-    onError: () => toast.error('Failed to clear canvas.'),
+    onError: () => toast.error('无法清除���布 / Failed to clear canvas.'),
   });
   const guessMutation = useMutation({
     mutationFn: async (guess: string): Promise<boolean> => {
       const res = await fetch(`/api/room/${roomId}/guess`, { method: 'POST', body: JSON.stringify({ guess, playerId: player?.id }), headers: { 'Content-Type': 'application/json' } });
       const data: ApiResponse<{ correct: boolean; player?: Player }> = await res.json();
       if (!data.success) {
-        toast.error(data.error || 'Guess failed');
+        toast.error(data.error || '提交失�� / Guess failed');
         return false;
       }
       if (data.data?.correct) {
-        toast.success('You guessed it!');
+        toast.success('你���对了! / You guessed it!');
         setShowConfetti(true);
         if (data.data.player) updatePlayer(data.data.player.id, data.data.player);
         return true;
       }
-      toast.warning('Not quite, try again!');
+      toast.warning('不对哦，���试试! / Not quite, try again!');
       return false;
     },
   });
   if (isLoading) return <div className="min-h-screen center-col bg-slate-50"><Skeleton className="h-64 w-full max-w-3xl" /></div>;
-  if (error) return <div className="min-h-screen center-col bg-red-50 text-red-600">Error: {error.message}. <Button onClick={() => navigate('/')}>Go Home</Button></div>;
-  if (!room || !player) return <div className="min-h-screen center-col">Joining room...</div>;
+  if (error) return <div className="min-h-screen center-col bg-red-50 text-red-600">Error: {error.message}. <Button onClick={() => navigate('/')}>返回首页 / Go Home</Button></div>;
+  if (!room || !player) return <div className="min-h-screen center-col">正在加入房间... / Joining room...</div>;
   const sortedPlayers = [...room.players].sort((a, b) => b.score - a.score);
   const renderLobby = () => (
     <div className="center-col space-y-8 text-center animate-fade-in">
-      <h1 className="text-4xl font-bold">Waiting for players...</h1>
-      <p className="text-muted-foreground">Room: <span className="font-bold text-foreground">{room.name}</span> ({roomId})</p>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-2xl">
-        <Card><CardHeader><CardTitle>Players ({room.players.length}/8)</CardTitle></CardHeader><CardContent><ul className="space-y-2">{room.players.map(p => <li key={p.id} className="flex items-center justify-between">{p.name} {p.id === room.ownerId && <Crown className="w-4 h-4 text-yellow-500" />}</li>)}</ul></CardContent></Card>
-        <Card><CardHeader><CardTitle>Game Settings</CardTitle></CardHeader><CardContent className="space-y-2"><p>Rounds: <Badge>{room.roundsTotal}</Badge></p><p>Time per round: <Badge>{room.roundDuration}s</Badge></p></CardContent></Card>
+      <h1 className="text-4xl font-bold">{lang === 'zh' ? '等待玩家加入...' : 'Waiting for players...'}</h1>
+      <p className="text-muted-foreground">{lang === 'zh' ? '房间' : 'Room'}: <span className="font-bold text-foreground">{room.name}</span> ({roomId})</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full max-w-4xl">
+        <Card><CardHeader><CardTitle>{lang === 'zh' ? `玩家 (${room.players.length}/8)` : `Players (${room.players.length}/8)`}</CardTitle></CardHeader><CardContent><ul className="space-y-2">{room.players.map(p => <li key={p.id} className="flex items-center justify-between">{p.name} {p.id === room.ownerId && <Crown className="w-4 h-4 text-yellow-500" />}</li>)}</ul></CardContent></Card>
+        <Card><CardHeader><CardTitle>{lang === 'zh' ? '游戏设置' : 'Game Settings'}</CardTitle></CardHeader><CardContent className="space-y-2 text-left">
+            <div className="flex items-center justify-between"><span>{lang === 'zh' ? '回合数:' : 'Rounds:'}</span><Badge>{room.roundsTotal}</Badge></div>
+            <div className="flex items-center justify-between"><span>{lang === 'zh' ? '每回合时间:' : 'Time per round:'}</span><Badge>{room.roundDuration}s</Badge></div>
+        </CardContent></Card>
+        <Card><CardHeader><CardTitle>{lang === 'zh' ? '当前主题' : 'Current Theme'}</CardTitle></CardHeader><CardContent><p className="font-medium">{room.theme?.name || (room.theme?.customWords ? (lang === 'zh' ? '自定义' : 'Custom') : (lang === 'zh' ? '���认' : 'Default'))}</p></CardContent></Card>
       </div>
-      {isOwner ? <Button onClick={() => startGameMutation.mutate()} disabled={startGameMutation.isPending || room.players.length < 2} className="btn-gradient px-8 py-4 text-lg">Start Game</Button> : <Button disabled className="px-8 py-4 text-lg"><CheckCircle className="mr-2 h-4 w-4" /> Ready</Button>}
-      {room.players.length < 2 && isOwner && <p className="text-sm text-muted-foreground">Need at least 2 players to start.</p>}
+      {isOwner ? <Button onClick={() => startGameMutation.mutate()} disabled={startGameMutation.isPending || room.players.length < 2} className="btn-gradient px-8 py-4 text-lg">{lang === 'zh' ? '开始游戏' : 'Start Game'}</Button> : <Button disabled className="px-8 py-4 text-lg"><CheckCircle className="mr-2 h-4 w-4" />{lang === 'zh' ? '准备就绪' : 'Ready'}</Button>}
+      {room.players.length < 2 && isOwner && <p className="text-sm text-muted-foreground">{lang === 'zh' ? '至少需要2名玩家才能开始。' : 'Need at least 2 players to start.'}</p>}
     </div>
   );
   const renderGameContent = () => (
     <>
       <div className="col-span-12 md:col-span-2 space-y-4">
-        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Users className="w-5 h-5" /> Players</CardTitle></CardHeader><CardContent><ul className="space-y-2 text-sm">{sortedPlayers.map(p => (<li key={p.id} className="flex items-center justify-between"><span className="flex items-center gap-2 truncate">{p.id === room.ownerId && <Crown className="w-4 h-4 text-yellow-500 flex-shrink-0" />}{p.id === room.currentDrawerId && <Pencil className="w-4 h-4 text-blue-500 flex-shrink-0" />}<span className="truncate">{p.name}</span></span><Badge variant="secondary">{p.score}</Badge></li>))}</ul></CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Users className="w-5 h-5" />{lang === 'zh' ? '玩家' : 'Players'}</CardTitle></CardHeader><CardContent><ul className="space-y-2 text-sm">{sortedPlayers.map(p => (<li key={p.id} className="flex items-center justify-between"><span className="flex items-center gap-2 truncate">{p.id === room.ownerId && <Crown className="w-4 h-4 text-yellow-500 flex-shrink-0" />}{p.id === room.currentDrawerId && <Pencil className="w-4 h-4 text-blue-500 flex-shrink-0" />}<span className="truncate">{p.name}</span></span><Badge variant="secondary">{p.score}</Badge></li>))}</ul></CardContent></Card>
       </div>
       <div className="col-span-12 md:col-span-8 flex flex-col gap-4 h-full min-h-[400px] md:min-h-0">
-        <Card className="flex-grow flex flex-col"><CardHeader className="p-4 border-b"><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-between items-center"><div className="flex items-center gap-2"><Clock className="w-5 h-5" /><span className="font-mono text-xl font-bold">{timeLeft}s</span><Progress value={(timeLeft / room.roundDuration) * 100} className="w-20 md:w-32" /></div><div className="text-center"><Badge variant="outline">{getWordCategory(room.currentWord)}</Badge><AnimatePresence mode="wait"><motion.p key={room.currentWordMask} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} className="text-2xl font-bold tracking-widest mt-1">{isDrawer ? room.currentWord : room.currentWordMask}</motion.p></AnimatePresence></div><div className="text-right"><Badge>Round {room.currentRound}/{room.roundsTotal}</Badge></div></motion.div></CardHeader><CardContent className="p-2 flex-grow relative"><DrawCanvas isDrawer={isDrawer} onDraw={(stroke) => drawMutation.mutate(stroke)} strokes={strokes} brushColor={brushColor} brushSize={brushSize} className="w-full h-full" /></CardContent></Card>
+        <Card className="flex-grow flex flex-col"><CardHeader className="p-4 border-b"><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-between items-center"><div className="flex items-center gap-2"><Clock className="w-5 h-5" /><span className="font-mono text-xl font-bold">{timeLeft}s</span><Progress value={(timeLeft / room.roundDuration) * 100} className="w-20 md:w-32" /></div><div className="text-center"><Badge variant="outline">{getWordCategory(room.currentWord)}</Badge><AnimatePresence mode="wait"><motion.p key={room.currentWordMask} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} className="text-2xl font-bold tracking-widest mt-1">{isDrawer ? room.currentWord : room.currentWordMask}</motion.p></AnimatePresence></div><div className="text-right"><Badge>{lang === 'zh' ? '回合' : 'Round'} {room.currentRound}/{room.roundsTotal}</Badge></div></motion.div></CardHeader><CardContent className="p-2 flex-grow relative"><DrawCanvas isDrawer={isDrawer} onDraw={(stroke) => drawMutation.mutate(stroke)} strokes={strokes} brushColor={brushColor} brushSize={brushSize} className="w-full h-full" /></CardContent></Card>
         {isDrawer && !isMobile && <DrawTools onUndo={undoStroke} onClear={() => clearMutation.mutate()} />}
         {!isDrawer && <GuessInput onSubmit={(guess) => guessMutation.mutateAsync(guess)} disabled={guessMutation.isPending} />}
       </div>
       <div className="col-span-12 md:col-span-2 space-y-4 h-full flex flex-col">
-        <Card className="flex-grow flex flex-col"><CardHeader><CardTitle className="flex items-center gap-2 text-lg"><MessageSquare className="w-5 h-5" /> Chat</CardTitle></CardHeader><CardContent className="flex-grow"><ChatPanel roomId={roomId!} playerId={player.id} /></CardContent></Card>
-        <Button variant="outline" className="w-full" onClick={() => navigate('/')}><LogOut className="w-4 h-4 mr-2" /> Leave</Button>
+        <Card className="flex-grow flex flex-col"><CardHeader><CardTitle className="flex items-center gap-2 text-lg"><MessageSquare className="w-5 h-5" />{lang === 'zh' ? '聊天' : 'Chat'}</CardTitle></CardHeader><CardContent className="flex-grow"><ChatPanel roomId={roomId!} playerId={player.id} /></CardContent></Card>
+        <Button variant="outline" className="w-full" onClick={() => navigate('/')}><LogOut className="w-4 h-4 mr-2" />{lang === 'zh' ? '离开' : 'Leave'}</Button>
       </div>
     </>
   );
@@ -183,9 +188,9 @@ export function GameRoomPage() {
         </div>
         <Drawer>
           <div className="flex justify-around">
-            {isDrawer && <DrawerTrigger asChild><Button variant="outline"><Brush className="mr-2 h-4 w-4" /> Tools</Button></DrawerTrigger>}
-            <DrawerTrigger asChild><Button variant="outline"><MessageSquare className="mr-2 h-4 w-4" /> Chat</Button></DrawerTrigger>
-            <DrawerTrigger asChild><Button variant="outline"><Users className="mr-2 h-4 w-4" /> Players</Button></DrawerTrigger>
+            {isDrawer && <DrawerTrigger asChild><Button variant="outline"><Brush className="mr-2 h-4 w-4" />{lang === 'zh' ? '工具' : 'Tools'}</Button></DrawerTrigger>}
+            <DrawerTrigger asChild><Button variant="outline"><MessageSquare className="mr-2 h-4 w-4" />{lang === 'zh' ? '聊天' : 'Chat'}</Button></DrawerTrigger>}
+            <DrawerTrigger asChild><Button variant="outline"><Users className="mr-2 h-4 w-4" />{lang === 'zh' ? '玩家' : 'Players'}</Button></DrawerTrigger>
           </div>
           <DrawerContent className="p-4">
             {isDrawer && <DrawTools onUndo={undoStroke} onClear={() => clearMutation.mutate()} className="mb-4" />}
@@ -199,9 +204,9 @@ export function GameRoomPage() {
   );
   const renderEndGame = () => (
     <div className="center-col space-y-8 text-center">
-        <h1 className="text-5xl font-bold text-gradient">Game Over!</h1>
-        <Card className="w-full max-w-md animate-scale-in"><CardHeader><CardTitle className="flex items-center justify-center gap-2 text-2xl"><Trophy className="w-8 h-8 text-yellow-400" /> Final Scores</CardTitle></CardHeader><CardContent className="space-y-4">{sortedPlayers.map((p, idx) => (<div key={p.id} className={`flex items-center justify-between p-3 rounded-lg ${idx === 0 ? 'bg-yellow-100 dark:bg-yellow-900/50' : ''}`}><div className="flex items-center gap-3"><span className="font-bold text-lg w-6">{idx + 1}.</span><span className="font-medium">{p.name}</span></div><Badge variant={idx === 0 ? "default" : "secondary"} className="text-lg">{p.score}</Badge></div>))}</CardContent></Card>
-        <div className="flex gap-4"><Button onClick={() => navigate('/')} className="btn-gradient px-8 py-4 text-lg">Play Again</Button><Button onClick={() => navigate('/leaderboard')} variant="outline" className="px-8 py-4 text-lg">View Leaderboard</Button></div>
+        <h1 className="text-5xl font-bold text-gradient">{lang === 'zh' ? '游戏结束!' : 'Game Over!'}</h1>
+        <Card className="w-full max-w-md animate-scale-in"><CardHeader><CardTitle className="flex items-center justify-center gap-2 text-2xl"><Trophy className="w-8 h-8 text-yellow-400" />{lang === 'zh' ? '最终得分' : 'Final Scores'}</CardTitle></CardHeader><CardContent className="space-y-4">{sortedPlayers.map((p, idx) => (<div key={p.id} className={`flex items-center justify-between p-3 rounded-lg ${idx === 0 ? 'bg-yellow-100 dark:bg-yellow-900/50' : ''}`}><div className="flex items-center gap-3"><span className="font-bold text-lg w-6">{idx + 1}.</span><span className="font-medium">{p.name}</span></div><Badge variant={idx === 0 ? "default" : "secondary"} className="text-lg">{p.score}</Badge></div>))}</CardContent></Card>
+        <div className="flex gap-4"><Button onClick={() => navigate('/')} className="btn-gradient px-8 py-4 text-lg">{lang === 'zh' ? '再玩一次' : 'Play Again'}</Button><Button onClick={() => navigate('/leaderboard')} variant="outline" className="px-8 py-4 text-lg">{lang === 'zh' ? '查看排行榜' : 'View Leaderboard'}</Button></div>
     </div>
   );
   return (

@@ -29,6 +29,11 @@ export interface Message {
   text: string;
   timestamp: number;
 }
+export interface Theme {
+  id: string;
+  name: string;
+  words: string[];
+}
 export interface Room {
   id: string;
   name: string;
@@ -45,6 +50,7 @@ export interface Room {
   sequence: number;
   roundGuessed?: boolean;
   messages?: Message[];
+  theme?: Theme | { customWords: string[] };
 }
 export interface GlobalPlayer {
   id: string;
@@ -52,3 +58,4 @@ export interface GlobalPlayer {
   score: number;
   rank: number;
 }
+export type Translations = { [key: string]: { en: string; zh: string; } };

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { DemoItem, Room, Player, Stroke, GameState, Message, GlobalPlayer } from '@shared/types';
+import type { DemoItem, Room, Player, Stroke, GameState, Message, GlobalPlayer, Theme } from '@shared/types';
 import { MOCK_ITEMS, WORD_BANK, CATEGORIZED_WORDS, MOCK_GLOBAL_PLAYERS } from '@shared/mock-data';
 const MAX_ROOMS = 100; // To prevent abuse
 const ROOM_TTL = 3600 * 1000; // 1 hour in milliseconds
@@ -29,7 +29,14 @@ export class GlobalDurableObject extends DurableObject {
         await this.ctx.storage.put(`room_${room.id}`, room);
         await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
     }
-    async createRoom(roomName: string, playerName: string, roundsTotal: number = 3, roundDuration: number = 60): Promise<{ room: Room; player: Player }> {
+    async createRoom(
+        roomName: string,
+        playerName: string,
+        roundsTotal: number = 3,
+        roundDuration: number = 60,
+        themeId?: string,
+        customWords?: string[]
+    ): Promise<{ room: Room; player: Player }> {
         const roomList = await this.ctx.storage.get<string[]>('room_list') || [];
         if (roomList.length >= MAX_ROOMS) {
             throw new Error("Maximum number of rooms reached. Please try again later.");
@@ -49,6 +56,18 @@ export class GlobalDurableObject extends DurableObject {
             sequence: 1,
             messages: [],
         };
+        if (customWords && customWords.length > 0) {
+            room.theme = { customWords: customWords.slice(0, 100) }; // Limit custom words
+        } else if (themeId) {
+            const category = CATEGORIZED_WORDS.find(cat => cat.id === themeId);
+            if (category) {
+                room.theme = {
+                    id: themeId,
+                    name: `${category.name_zh} / ${category.name_en}`,
+                    words: category.words,
+                };
+            }
+        }
         await this.saveRoom(room);
         await this.ctx.storage.put('room_list', [...roomList, roomId]);
         return { room, player: owner };
@@ -78,9 +97,11 @@ export class GlobalDurableObject extends DurableObject {
         }
         const drawerIndex = (room.currentRound - 1) % room.players.length;
         room.currentDrawerId = room.players[drawerIndex].id;
-        const word = WORD_BANK[Math.floor(Math.random() * WORD_BANK.length)];
+        const theme = room.theme as (Theme | { customWords: string[] }) | undefined;
+        const availableWords = theme?.words || theme?.customWords || WORD_BANK;
+        const word = availableWords[Math.floor(Math.random() * availableWords.length)];
         room.currentWord = word;
-        room.currentWordMask = word.replace(/[a-zA-Z]/g, '_');
+        room.currentWordMask = word.replace(/[a-zA-Z\u4e00-\u9fa5]/g, '_');
         room.state = 'in-round';
         room.roundEndsAt = Date.now() + room.roundDuration * 1000;
         room.roundGuessed = false;
@@ -115,7 +136,9 @@ export class GlobalDurableObject extends DurableObject {
         if (!room || room.state !== 'in-round' || room.currentDrawerId === playerId) {
             return { correct: false };
         }
-        const correct = guess.trim().toLowerCase() === room.currentWord?.toLowerCase();
+        const normalizedGuess = guess.trim().toLowerCase().replace(/[^\w\s\u4e00-\u9fa5]/g, '');
+        const normalizedWord = (room.currentWord || '').trim().toLowerCase().replace(/[^\w\s\u4e00-\u9fa5]/g, '');
+        const correct = normalizedGuess === normalizedWord;
         if (correct && !room.roundGuessed) {
             room.roundGuessed = true;
             const guesser = room.players.find(p => p.id === playerId);

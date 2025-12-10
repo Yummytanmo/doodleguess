@@ -5,10 +5,17 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     // --- DoodleGuess Routes ---
     app.post('/api/room', async (c) => {
         try {
-            const { roomName, playerName, roundsTotal, roundDuration } = await c.req.json<{ roomName: string; playerName: string; roundsTotal?: number; roundDuration?: number }>();
+            const { roomName, playerName, roundsTotal, roundDuration, themeId, customWords } = await c.req.json<{
+                roomName: string;
+                playerName: string;
+                roundsTotal?: number;
+                roundDuration?: number;
+                themeId?: string;
+                customWords?: string[];
+            }>();
             if (!roomName || !playerName) return c.json({ success: false, error: 'Room name and player name are required' }, 400);
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-            const data = await durableObjectStub.createRoom(roomName, playerName, roundsTotal, roundDuration);
+            const data = await durableObjectStub.createRoom(roomName, playerName, roundsTotal, roundDuration, themeId, customWords);
             return c.json({ success: true, data } satisfies ApiResponse<{ room: Room; player: Player }>);
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 500);
