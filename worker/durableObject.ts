@@ -94,27 +94,21 @@ export class GlobalDurableObject extends DurableObject {
     async addStrokes(roomId: string, playerId: string, strokeData: Omit<Stroke, 'id' | 'seq'>): Promise<void> {
         const room = await this.getRoom(roomId);
         if (!room || room.state !== 'in-round' || room.currentDrawerId !== playerId) return;
+        const strokes = await this.ctx.storage.get<Stroke[]>(`strokes_${roomId}`) || [];
         const stroke: Stroke = {
             ...strokeData,
             id: crypto.randomUUID(),
-            seq: room.sequence + 1,
+            seq: room.sequence + strokes.length + 1,
         };
-        const strokes = await this.ctx.storage.get<Stroke[]>(`strokes_${roomId}`) || [];
         strokes.push(stroke);
         await this.ctx.storage.put(`strokes_${roomId}`, strokes);
-        room.sequence++;
-        await this.saveRoom(room);
     }
-    async getUpdates(roomId: string, since: number): Promise<{ room: Room; strokes: Stroke[]; messages: Message[] }> {
+    async getUpdates(roomId: string): Promise<{ room: Room; strokes: Stroke[]; messages: Message[] }> {
         const room = await this.getRoom(roomId);
         if (!room) throw new Error("Room not found");
-        if (room.sequence <= since) {
-            return { room, strokes: [], messages: [] };
-        }
         const allStrokes = await this.ctx.storage.get<Stroke[]>(`strokes_${roomId}`) || [];
-        const newStrokes = allStrokes.filter(s => s.seq > since);
-        const newMessages = room.messages?.filter(m => m.timestamp > since * 1000) || []; // A bit of a hack, assuming sequence and time are correlated
-        return { room, strokes: newStrokes, messages: newMessages };
+        const allMessages = room.messages?.slice(-50) || [];
+        return { room, strokes: allStrokes, messages: allMessages };
     }
     async submitGuess(roomId: string, playerId: string, guess: string): Promise<{ correct: boolean; player?: Player }> {
         const room = await this.getRoom(roomId);
@@ -155,6 +149,11 @@ export class GlobalDurableObject extends DurableObject {
         await this.saveRoom(room);
         return room;
     }
+    async clearStrokes(roomId: string, playerId: string): Promise<void> {
+        const room = await this.getRoom(roomId);
+        if (!room || room.state !== 'in-round' || room.currentDrawerId !== playerId) return;
+        await this.ctx.storage.delete(`strokes_${roomId}`);
+    }
     async getReplayStrokes(roomId: string): Promise<Stroke[]> {
         return await this.ctx.storage.get<Stroke[]>(`strokes_${roomId}`) || [];
     }
@@ -167,18 +166,19 @@ export class GlobalDurableObject extends DurableObject {
         return lb;
     }
     async alarm() {
+        const now = Date.now();
         const roomList = await this.ctx.storage.get<string[]>('room_list') || [];
         for (const roomId of roomList) {
             const room = await this.getRoom(roomId);
             if (room) {
-                if (room.state === 'in-round' && room.roundEndsAt && Date.now() > room.roundEndsAt) {
+                if (room.state === 'in-round' && room.roundEndsAt && now > room.roundEndsAt) {
                     if (!room.roundGuessed) {
                         room.currentWordMask = room.currentWord; // Reveal word
                     }
                     room.state = 'round-ended';
                     room.sequence++;
                     await this.saveRoom(room);
-                    this.ctx.storage.setAlarm(Date.now() + 5000); // Wait 5s then start next round
+                    this.ctx.storage.setAlarm(now + 5000); // Wait 5s then start next round
                 } else if (room.state === 'round-ended') {
                     await this.startRound(roomId, room.ownerId);
                 }

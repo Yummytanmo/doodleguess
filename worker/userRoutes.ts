@@ -62,10 +62,9 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     app.get('/api/room/:id/updates', async (c) => {
         try {
             const roomId = c.req.param('id');
-            const since = parseInt(c.req.query('since') || '0');
             const playerId = c.req.query('playerId');
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-            const data = await durableObjectStub.getUpdates(roomId, since);
+            const data = await durableObjectStub.getUpdates(roomId);
             if (data.room && data.room.currentDrawerId !== playerId) {
                 delete data.room.currentWord;
             }
@@ -92,6 +91,17 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
             const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
             const room = await durableObjectStub.sendMessage(roomId, playerId, text);
             return c.json({ success: true, data: room } satisfies ApiResponse<Room>);
+        } catch (e) {
+            return c.json({ success: false, error: (e as Error).message }, 500);
+        }
+    });
+    app.post('/api/room/:id/clear', async (c) => {
+        try {
+            const roomId = c.req.param('id');
+            const { playerId } = await c.req.json<{ playerId: string }>();
+            const durableObjectStub = c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
+            await durableObjectStub.clearStrokes(roomId, playerId);
+            return c.json({ success: true });
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 500);
         }

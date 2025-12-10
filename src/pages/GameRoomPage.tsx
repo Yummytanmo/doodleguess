@@ -29,8 +29,8 @@ const fetchRoom = async (roomId: string): Promise<Room> => {
   if (!data.success || !data.data) throw new Error(data.error || 'Failed to fetch room');
   return data.data;
 };
-const fetchUpdates = async (roomId: string, since: number, playerId: string): Promise<{ room: Room; strokes: Stroke[]; messages: Message[] }> => {
-  const res = await fetch(`/api/room/${roomId}/updates?since=${since}&playerId=${playerId}`);
+const fetchUpdates = async (roomId: string, playerId: string): Promise<{ room: Room; strokes: Stroke[]; messages: Message[] }> => {
+  const res = await fetch(`/api/room/${roomId}/updates?playerId=${playerId}`);
   const data: ApiResponse<{ room: Room; strokes: Stroke[], messages: Message[] }> = await res.json();
   if (!data.success || !data.data) throw new Error(data.error || 'Failed to fetch updates');
   return data.data;
@@ -46,20 +46,18 @@ export function GameRoomPage() {
   const queryClient = useQueryClient();
   const { width, height } = useWindowSize();
   const isMobile = useIsMobile();
-  const { room, player, strokes, setRoom, addStrokes, clearCanvas, updatePlayer, addMessages } = useGameStore(state => ({
-    room: state.room,
-    player: state.player,
-    strokes: state.strokes,
-    setRoom: state.setRoom,
-    addStrokes: state.addStrokes,
-    clearCanvas: state.clearCanvas,
-    updatePlayer: state.updatePlayer,
-    addMessages: (msgs: Message[]) => {
-        if (!state.room) return;
-        const newMessages = [...(state.room.messages || []), ...msgs];
-        setRoom({ ...state.room, messages: newMessages });
-    }
-  }));
+  // Zustand State - Select primitives to prevent re-renders
+  const room = useGameStore(s => s.room);
+  const player = useGameStore(s => s.player);
+  const strokes = useGameStore(s => s.strokes);
+  const setRoom = useGameStore(s => s.setRoom);
+  const setPlayer = useGameStore(s => s.setPlayer);
+  const setStrokes = useGameStore(s => s.setStrokes);
+  const addStrokes = useGameStore(s => s.addStrokes);
+  const setMessages = useGameStore(s => s.setMessages);
+  const undoStroke = useGameStore(s => s.undoStroke);
+  const clearCanvas = useGameStore(s => s.clearCanvas);
+  const updatePlayer = useGameStore(s => s.updatePlayer);
   const { brushColor, brushSize } = useBrushStore();
   const [showConfetti, setShowConfetti] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -75,31 +73,28 @@ export function GameRoomPage() {
       const storedPlayerId = sessionStorage.getItem(`doodleguess_player_${roomId}`);
       if (storedPlayerId) {
         const me = initialRoomData.players.find(p => p.id === storedPlayerId);
-        if (me) useGameStore.setState({ player: me });
+        if (me) setPlayer(me);
         else {
             toast.error("You are not in this room. Redirecting...");
             setTimeout(() => navigate('/'), 2000);
         }
       }
     }
-  }, [initialRoomData, setRoom, roomId, navigate]);
+  }, [initialRoomData, setRoom, setPlayer, roomId, navigate]);
   useEffect(() => {
     if (!roomId || !player) return;
     const interval = setInterval(async () => {
       try {
-        const data = await fetchUpdates(roomId, room?.sequence || 0, player.id);
-        if (data.room.currentRound !== room?.currentRound) {
-            clearCanvas();
-        }
+        const data = await fetchUpdates(roomId, player.id);
         setRoom(data.room);
-        if (data.strokes.length > 0) addStrokes(data.strokes);
-        if (data.messages.length > 0) addMessages(data.messages);
+        setStrokes(data.strokes);
+        setMessages(data.messages);
       } catch (e) {
         console.error('Failed to fetch updates:', e);
       }
-    }, 1000);
+    }, 1200);
     return () => clearInterval(interval);
-  }, [roomId, player, room?.sequence, room?.currentRound, setRoom, addStrokes, clearCanvas, addMessages]);
+  }, [roomId, player, setRoom, setStrokes, setMessages]);
   useEffect(() => {
     if (room?.state === 'in-round' && room.roundEndsAt) {
       const updateTimer = () => {
@@ -119,7 +114,15 @@ export function GameRoomPage() {
     onError: (e: Error) => toast.error(e.message),
   });
   const drawMutation = useMutation({
-    mutationFn: (stroke: Omit<Stroke, 'id' | 'seq'>) => fetch(`/api/room/${roomId}/strokes`, { method: 'POST', body: JSON.stringify({ stroke, playerId: player?.id }), headers: { 'Content-Type': 'application/json' } }),
+    mutationFn: (stroke: Omit<Stroke, 'id' | 'seq'>) => {
+      addStrokes([ { ...stroke, id: 'local', seq: 9999 } ]); // Optimistic update
+      return fetch(`/api/room/${roomId}/strokes`, { method: 'POST', body: JSON.stringify({ stroke, playerId: player?.id }), headers: { 'Content-Type': 'application/json' } });
+    }
+  });
+  const clearMutation = useMutation({
+    mutationFn: () => fetch(`/api/room/${roomId}/clear`, { method: 'POST', body: JSON.stringify({ playerId: player?.id }), headers: { 'Content-Type': 'application/json' } }),
+    onSuccess: () => clearCanvas(),
+    onError: () => toast.error('Failed to clear canvas.'),
   });
   const guessMutation = useMutation({
     mutationFn: async (guess: string): Promise<boolean> => {
@@ -162,7 +165,7 @@ export function GameRoomPage() {
       </div>
       <div className="col-span-12 md:col-span-8 flex flex-col gap-4 h-full min-h-[400px] md:min-h-0">
         <Card className="flex-grow flex flex-col"><CardHeader className="p-4 border-b"><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-between items-center"><div className="flex items-center gap-2"><Clock className="w-5 h-5" /><span className="font-mono text-xl font-bold">{timeLeft}s</span><Progress value={(timeLeft / room.roundDuration) * 100} className="w-20 md:w-32" /></div><div className="text-center"><Badge variant="outline">{getWordCategory(room.currentWord)}</Badge><AnimatePresence mode="wait"><motion.p key={room.currentWordMask} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 10, opacity: 0 }} className="text-2xl font-bold tracking-widest mt-1">{isDrawer ? room.currentWord : room.currentWordMask}</motion.p></AnimatePresence></div><div className="text-right"><Badge>Round {room.currentRound}/{room.roundsTotal}</Badge></div></motion.div></CardHeader><CardContent className="p-2 flex-grow relative"><DrawCanvas isDrawer={isDrawer} onDraw={(stroke) => drawMutation.mutate(stroke)} strokes={strokes} brushColor={brushColor} brushSize={brushSize} className="w-full h-full" /></CardContent></Card>
-        {isDrawer && !isMobile && <DrawTools onUndo={() => {}} onClear={clearCanvas} />}
+        {isDrawer && !isMobile && <DrawTools onUndo={undoStroke} onClear={() => clearMutation.mutate()} />}
         {!isDrawer && <GuessInput onSubmit={(guess) => guessMutation.mutateAsync(guess)} disabled={guessMutation.isPending} />}
       </div>
       <div className="col-span-12 md:col-span-2 space-y-4 h-full flex flex-col">
@@ -185,7 +188,7 @@ export function GameRoomPage() {
             <DrawerTrigger asChild><Button variant="outline"><Users className="mr-2 h-4 w-4" /> Players</Button></DrawerTrigger>
           </div>
           <DrawerContent className="p-4">
-            {isDrawer && <DrawTools onUndo={() => {}} onClear={clearCanvas} className="mb-4" />}
+            {isDrawer && <DrawTools onUndo={undoStroke} onClear={() => clearMutation.mutate()} className="mb-4" />}
             <div className="h-64"><ChatPanel roomId={roomId!} playerId={player.id} /></div>
           </DrawerContent>
         </Drawer>
@@ -210,8 +213,7 @@ export function GameRoomPage() {
         <AnimatePresence mode="wait">
           <motion.div key={room.state} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="h-full">
             {room.state === 'lobby' && renderLobby()}
-            {room.state === 'in-round' && renderGame()}
-            {room.state === 'round-ended' && renderGame()}
+            {(room.state === 'in-round' || room.state === 'round-ended') && renderGame()}
             {room.state === 'ended' && renderEndGame()}
           </motion.div>
         </AnimatePresence>
